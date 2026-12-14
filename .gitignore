@@ -1,3 +1,4 @@
 /target
 /inspiration
-/maps
+/maps/*
+!/maps/.gitkeep
