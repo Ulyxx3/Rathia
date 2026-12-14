@@ -1,0 +1,22 @@
+{
+  "approach_rate": 35.0,
+  "approach_distance": 30.0,
+  "parallax_strength": 0.15,
+  "note_shape": 1,
+  "note_size": 0.35,
+  "note_opacity": 1.0,
+  "fade_in": 50.0,
+  "fade_out": 0.0,
+  "ghost_mode": false,
+  "pushback": false,
+  "sensitivity": 1.0,
+  "cursor_size": 0.14,
+  "hitbox_size": 0.55,
+  "hit_window_ms": 65.0,
+  "volume_master": 1.0,
+  "volume_music": 1.0,
+  "volume_sfx": 0.8,
+  "no_fail": false,
+  "map_speed": 1.0,
+  "show_fps": true
+}

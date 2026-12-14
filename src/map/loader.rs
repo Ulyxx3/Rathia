@@ -6,6 +6,7 @@ use super::types::MapData;
 
 #[derive(Debug, Clone)]
 pub struct MapEntry {
+    pub id: String,
     pub path: PathBuf,
     pub filename: String,
     pub title: String,
@@ -68,7 +69,16 @@ pub fn scan_maps_directory(dir: &Path) -> Vec<MapEntry> {
                         let length_ms = map.length_ms;
                         let title = if map.title.is_empty() { "Sans titre".to_string() } else { map.title };
                         let artist = map.artist;
+                        let id = if !map.id.is_empty() {
+                            map.id
+                        } else {
+                            path.file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or(&filename)
+                                .to_string()
+                        };
                         entries.push(MapEntry {
+                            id,
                             path: path.to_path_buf(),
                             filename,
                             title,
