@@ -5,21 +5,21 @@ Rathia est une réimplémentation terminale haute performance du jeu de rythme *
 
 ---
 
-## ✨ Fonctionnalités
+## Fonctionnalités
 
-- 🎮 **Contrôles à la souris naturels** : Capture directe des mouvements de souris dans le terminal (`crossterm`) pour viser les notes en "hover-to-hit" sans clic, exactement comme dans Rhythia.
-- 🌌 **Moteur de rendu 3D Braille** : Projection en perspective du tunnel, des lignes de fuite, des notes animées et du réticule avec le widget `Canvas` de Ratatui (`Marker::Braille`).
-- 🔊 **Audio haute fidélité (Kira)** : Précision au sample audio sans dérive temporelle pour le playback des morceaux (MP3/OGG) et les effets sonores de hit/fail.
-- 📦 **Support multi-formats de maps** :
+- **Contrôles à la souris naturels** : Capture directe des mouvements de souris dans le terminal (`crossterm`) pour viser les notes en "hover-to-hit" sans clic, exactement comme dans Rhythia.
+- **Moteur de rendu 3D Braille** : Projection en perspective du tunnel, des lignes de fuite, des notes animées et du réticule avec le widget `Canvas` de Ratatui (`Marker::Braille`).
+- **Audio haute fidélité (Kira)** : Précision au sample audio sans dérive temporelle pour le playback des morceaux (MP3/OGG) et les effets sonores de hit/fail.
+- **Support multi-formats de maps** :
   - `.sspm` (v1 et v2)
   - `.phxm` (archives Zip Rhythia)
   - `.txt` (format CSV legacy SSMapV1)
-- 📊 **Système de score et de rang complet** : Calcul dynamique de vie (escalade sur miss), combo, accuracy %, rangs (SS, S, A, B, C, D, F).
-- 🎛️ **Menus complets** : Menu principal cyberpunk, sélection des morceaux par difficulté/catégorie avec aperçu, menu pause et écran des scores.
+- **Système de score et de rang complet** : Calcul dynamique de vie (escalade sur miss), combo, accuracy %, rangs (SS, S, A, B, C, D, F).
+- **Menus complets** : Menu principal cyberpunk, sélection des morceaux par difficulté/catégorie avec aperçu, menu pause et écran des scores.
 
 ---
 
-## 🕹️ Commandes & Contrôles
+## Commandes & Contrôles
 
 ### En Jeu
 | Action | Touche / Contrôle |
@@ -39,7 +39,7 @@ Rathia est une réimplémentation terminale haute performance du jeu de rythme *
 
 ---
 
-## 🚀 Lancement
+## Lancement
 
 Pour lancer Rathia :
 ```bash
