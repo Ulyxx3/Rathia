@@ -44,6 +44,8 @@ pub struct GameSettings {
     pub no_fail: bool,
     pub map_speed: f32,
     pub show_fps: bool,
+    /// Ratio hauteur/largeur d'une cellule terminal (0.0 = Auto, sinon [1.0, 3.0])
+    pub cell_aspect_ratio: f32,
 }
 
 impl Default for GameSettings {
@@ -69,6 +71,7 @@ impl Default for GameSettings {
             no_fail: false,
             map_speed: 1.0,
             show_fps: true,
+            cell_aspect_ratio: 0.0,
         }
     }
 }
@@ -91,6 +94,11 @@ impl GameSettings {
         self.volume_music = self.volume_music.clamp(0.0, 1.0);
         self.volume_sfx = self.volume_sfx.clamp(0.0, 1.0);
         self.map_speed = ((self.map_speed * 4.0).round() / 4.0).clamp(0.25, 2.0);
+        if self.cell_aspect_ratio <= 0.0 || !self.cell_aspect_ratio.is_finite() {
+            self.cell_aspect_ratio = 0.0;
+        } else {
+            self.cell_aspect_ratio = ((self.cell_aspect_ratio * 20.0).round() / 20.0).clamp(1.0, 3.0);
+        }
     }
 
     #[inline]

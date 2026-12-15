@@ -26,8 +26,107 @@ const NOTE_COLORS_RGB: &[(u8, u8, u8)] = &[
 pub struct GameView;
 
 pub const ARENA_P_FACTOR: f64 = 0.85;
-pub const HALF_W: f64 = 100.0;
-pub const HALF_H: f64 = 75.0;
+pub const ARENA_HALF: f64 = 100.0;
+pub const HALF_W: f64 = ARENA_HALF;
+pub const HALF_H: f64 = ARENA_HALF;
+pub const DEFAULT_CELL_ASPECT: f64 = 2.0;
+
+/// Détecte le ratio hauteur/largeur d'une cellule terminal en pixels via `crossterm::terminal::window_size()`.
+pub fn detect_terminal_cell_aspect() -> Option<f64> {
+    let ws = crossterm::terminal::window_size().ok()?;
+    if ws.width > 0 && ws.height > 0 && ws.columns > 0 && ws.rows > 0 {
+        let cell_w = ws.width as f64 / ws.columns as f64;
+        let cell_h = ws.height as f64 / ws.rows as f64;
+        let ratio = cell_h / cell_w;
+        if ratio.is_finite() && (0.5..=4.0).contains(&ratio) {
+            return Some(ratio);
+        }
+    }
+    None
+}
+
+/// Résout le ratio de cellule effectif (réglage manuel ou auto-détection avec repli à 2.0).
+#[inline]
+pub fn resolve_cell_aspect(setting: f32, detected: Option<f64>) -> f64 {
+    if setting > 0.0 && setting.is_finite() {
+        (setting as f64).clamp(1.0, 3.0)
+    } else {
+        detected.unwrap_or(DEFAULT_CELL_ASPECT)
+    }
+}
+
+/// Calcule le rectangle intérieur du Canvas central à partir de la zone totale du terminal.
+pub fn canvas_inner_rect(terminal_area: Rect) -> Rect {
+    let main_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(12),
+            Constraint::Length(3),
+        ])
+        .split(terminal_area);
+
+    let arena_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(16),
+            Constraint::Min(20),
+            Constraint::Length(20),
+        ])
+        .split(main_chunks[1]);
+
+    Block::default().borders(Borders::ALL).inner(arena_chunks[1])
+}
+
+/// Calcule des bornes isotropes `(bound_x, bound_y)` pour que le carré monde reste visuellement 1:1.
+pub fn compute_canvas_bounds(
+    inner_w: u16,
+    inner_h: u16,
+    parallax_strength: f32,
+    cell_aspect: f64,
+) -> (f64, f64) {
+    let p = effective_p_factor(parallax_strength);
+    let base_bound = ARENA_HALF / p;
+    let aspect = if cell_aspect.is_finite() && cell_aspect > 0.0 {
+        cell_aspect
+    } else {
+        DEFAULT_CELL_ASPECT
+    };
+    let phys_ratio = (inner_w.max(1) as f64) / ((inner_h.max(1) as f64) * aspect);
+    if phys_ratio >= 1.0 {
+        (base_bound * phys_ratio, base_bound)
+    } else {
+        (base_bound, base_bound / phys_ratio)
+    }
+}
+
+/// Convertit une position souris terminal `(col, row)` en coordonnées normalisées `[-1, 1]` cohérentes avec le rendu 3D.
+pub fn mouse_to_normalized(
+    col: u16,
+    row: u16,
+    terminal_area: Rect,
+    parallax_strength: f32,
+    sensitivity: f32,
+    cell_aspect: f64,
+) -> (f32, f32) {
+    let inner = canvas_inner_rect(terminal_area);
+    let (bound_x, bound_y) =
+        compute_canvas_bounds(inner.width, inner.height, parallax_strength, cell_aspect);
+
+    let rel_x = ((col as f64 + 0.5) - inner.x as f64) / (inner.width.max(1) as f64);
+    let rel_y = ((row as f64 + 0.5) - inner.y as f64) / (inner.height.max(1) as f64);
+
+    let canvas_x = (rel_x - 0.5) * 2.0 * bound_x;
+    let canvas_y = (0.5 - rel_y) * 2.0 * bound_y;
+
+    let cam_ratio = (parallax_strength.clamp(0.0, 1.0) as f64) / 1.5;
+    let parallax_scale = (1.0 - cam_ratio).max(0.1);
+
+    let norm_x = (canvas_x / (HALF_W * parallax_scale)) * (sensitivity as f64);
+    let norm_y = (canvas_y / (HALF_H * parallax_scale)) * (sensitivity as f64);
+
+    (norm_x as f32, norm_y as f32)
+}
 
 /// Calcule le facteur de marge effectif du Canvas pour garder le cadre et la barre HP 3D
 /// entièrement visibles même lorsque `parallax_strength` est élevé.
@@ -178,7 +277,13 @@ fn draw_superellipse(
 }
 
 impl GameView {
-    pub fn render(frame: &mut Frame, session: &GameSession, fps: Option<u32>, area: Rect) {
+    pub fn render(
+        frame: &mut Frame,
+        session: &GameSession,
+        fps: Option<u32>,
+        cell_aspect: f64,
+        area: Rect,
+    ) {
         // Layout principal : Header (3 lignes), Zone de jeu centrale, Footer HUD (3 lignes)
         let main_chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -190,7 +295,7 @@ impl GameView {
             .split(area);
 
         Self::render_header(frame, session, main_chunks[0]);
-        Self::render_arena(frame, session, main_chunks[1]);
+        Self::render_arena(frame, session, cell_aspect, main_chunks[1]);
         Self::render_footer(frame, session, fps, main_chunks[2]);
     }
 
@@ -260,7 +365,7 @@ impl GameView {
         frame.render_widget(progress_gauge, chunks[1]);
     }
 
-    fn render_arena(frame: &mut Frame, session: &GameSession, area: Rect) {
+    fn render_arena(frame: &mut Frame, session: &GameSession, cell_aspect: f64, area: Rect) {
         let arena_chunks = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
@@ -271,7 +376,7 @@ impl GameView {
             .split(area);
 
         Self::render_left_sidebar(frame, session, arena_chunks[0]);
-        Self::render_3d_canvas(frame, session, arena_chunks[1]);
+        Self::render_3d_canvas(frame, session, cell_aspect, arena_chunks[1]);
         Self::render_right_sidebar(frame, session, arena_chunks[2]);
     }
 
@@ -408,22 +513,26 @@ impl GameView {
         frame.render_widget(stats_p, area);
     }
 
-    fn render_3d_canvas(frame: &mut Frame, session: &GameSession, area: Rect) {
-        let p = effective_p_factor(session.settings.parallax_strength);
-        let bound_x = HALF_W / p;
-        let bound_y = HALF_H / p;
+    fn render_3d_canvas(frame: &mut Frame, session: &GameSession, cell_aspect: f64, area: Rect) {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(" Rathia • Tunnel 3D (Hover with Mouse) ")
+            .border_style(Style::default().fg(Color::Cyan));
+        let inner = block.inner(area);
 
-        let cam_ratio = (session.settings.parallax_strength as f64) / 1.5;
+        let (bound_x, bound_y) = compute_canvas_bounds(
+            inner.width,
+            inner.height,
+            session.settings.parallax_strength,
+            cell_aspect,
+        );
+
+        let cam_ratio = (session.settings.parallax_strength.clamp(0.0, 1.0) as f64) / 1.5;
         let cam_x = (session.cursor_x as f64) * cam_ratio * HALF_W;
         let cam_y = (session.cursor_y as f64) * cam_ratio * HALF_H;
 
         let canvas = Canvas::default()
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(" Rathia • Tunnel 3D (Hover with Mouse) ")
-                    .border_style(Style::default().fg(Color::Cyan)),
-            )
+            .block(block)
             .marker(Marker::Braille)
             .x_bounds([-bound_x, bound_x])
             .y_bounds([-bound_y, bound_y])
@@ -540,8 +649,7 @@ impl GameView {
                     let scale = (1.0 / (1.0 + depth.max(-4.0) * 0.08)).clamp(0.05, 1.5);
                     let (proj_x, proj_y) = project_3d(note.x as f64, note.y as f64, depth, cam_x, cam_y);
 
-                    let note_w = ((session.settings.note_size as f64) * 150.0 * scale).max(4.0);
-                    let note_h = (note_w * 0.68).max(3.0);
+                    let note_size = ((session.settings.note_size as f64) * 150.0 * scale).max(4.0);
 
                     let base_rgb = NOTE_COLORS_RGB[note.index % NOTE_COLORS_RGB.len()];
                     let in_hit_window = (time_diff.abs() / speed) <= session.settings.hit_window_ms;
@@ -567,8 +675,8 @@ impl GameView {
                         ctx,
                         proj_x,
                         proj_y,
-                        note_w,
-                        note_h,
+                        note_size,
+                        note_size,
                         session.settings.note_shape,
                         outer_color,
                         inner_color,
@@ -577,14 +685,13 @@ impl GameView {
 
                 // 7. Curseur joueur projeté sur le plan Z=0 (superposition exacte avec les notes à depth=0)
                 let (cur_x, cur_y) = project_3d(session.cursor_x as f64, session.cursor_y as f64, 0.0, cam_x, cam_y);
-                let cur_w = ((session.settings.cursor_size as f64) * 115.0).max(4.0);
-                let cur_h = (cur_w * 0.68).max(3.0);
+                let cur_size = ((session.settings.cursor_size as f64) * 115.0).max(4.0);
 
                 ctx.draw(&Rectangle {
-                    x: cur_x - cur_w / 2.0,
-                    y: cur_y - cur_h / 2.0,
-                    width: cur_w,
-                    height: cur_h,
+                    x: cur_x - cur_size / 2.0,
+                    y: cur_y - cur_size / 2.0,
+                    width: cur_size,
+                    height: cur_size,
                     color: Color::White,
                 });
             });
@@ -661,5 +768,69 @@ mod tests {
         s.pushback = false;
         s.ghost_mode = true;
         assert_eq!(compute_note_alpha(5.0, 100.0, &s), 0.0);
+    }
+
+    #[test]
+    fn square_bounds_preserve_physical_aspect_ratio() {
+        let cases = [
+            (120u16, 30u16, 2.0f64), // large
+            (30u16, 40u16, 2.0f64),  // étroit
+            (60u16, 30u16, 2.0f64),  // carré
+            (100u16, 35u16, 1.8f64),
+            (100u16, 35u16, 2.2f64),
+        ];
+
+        for &(w, h, aspect) in &cases {
+            let parallax = 0.25f32;
+            let (bx, by) = compute_canvas_bounds(w, h, parallax, aspect);
+            let phys_ratio = (w as f64) / ((h as f64) * aspect);
+            assert!(
+                ((bx / by) - phys_ratio).abs() < 1e-9,
+                "w={w} h={h} aspect={aspect}: bx/by={} != phys_ratio={phys_ratio}",
+                bx / by
+            );
+            let expected_base = ARENA_HALF / effective_p_factor(parallax);
+            assert!((bx.min(by) - expected_base).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn mouse_mapping_matches_projected_square_corners_and_center() {
+        let areas = [Rect::new(0, 0, 180, 40), Rect::new(0, 0, 70, 50)];
+        let cell_aspect = 2.0;
+
+        for area in areas {
+            let inner = canvas_inner_rect(area);
+            for parallax in [0.0f32, 0.35f32] {
+                let (bx, by) = compute_canvas_bounds(inner.width, inner.height, parallax, cell_aspect);
+                let cam_ratio = (parallax as f64) / 1.5;
+
+                for &(tx, ty) in &[(0.0f64, 0.0f64), (1.0, 1.0), (-1.0, 0.5)] {
+                    let cam_x = tx * cam_ratio * HALF_W;
+                    let cam_y = ty * cam_ratio * HALF_H;
+                    let (px, py) = project_3d(tx, ty, 0.0, cam_x, cam_y);
+
+                    let rel_x = (px / (2.0 * bx)) + 0.5;
+                    let rel_y = 0.5 - (py / (2.0 * by));
+
+                    let col = (inner.x as f64 + rel_x * inner.width as f64).floor() as u16;
+                    let row = (inner.y as f64 + rel_y * inner.height as f64).floor() as u16;
+
+                    let (nx, ny) =
+                        mouse_to_normalized(col, row, area, parallax, 1.0, cell_aspect);
+
+                    let tol_x = (2.0 * bx) / (inner.width as f64 * HALF_W * (1.0 - cam_ratio));
+                    let tol_y = (2.0 * by) / (inner.height as f64 * HALF_H * (1.0 - cam_ratio));
+                    assert!(
+                        (nx as f64 - tx).abs() <= tol_x + 1e-6,
+                        "area={area:?} p={parallax} target=({tx},{ty}) got nx={nx} tol={tol_x}"
+                    );
+                    assert!(
+                        (ny as f64 - ty).abs() <= tol_y + 1e-6,
+                        "area={area:?} p={parallax} target=({tx},{ty}) got ny={ny} tol={tol_y}"
+                    );
+                }
+            }
+        }
     }
 }

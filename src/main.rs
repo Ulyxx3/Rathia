@@ -49,6 +49,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Event::Mouse(mouse) => {
                     app.handle_mouse_event(mouse);
                 }
+                Event::Resize(_, _) => {
+                    app.refresh_cell_aspect();
+                }
                 _ => {}
             }
         }

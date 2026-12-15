@@ -202,17 +202,20 @@ mod tests {
         assert_eq!(loaded.note_shape, def.note_shape);
         assert!((loaded.parallax_strength - def.parallax_strength).abs() < 1e-6);
         assert!((loaded.hitbox_size - def.hitbox_size).abs() < 1e-6);
+        assert_eq!(loaded.cell_aspect_ratio, 0.0);
 
         let mut custom = def;
         custom.parallax_strength = 0.45;
         custom.note_shape = 2;
         custom.map_speed = 1.5;
+        custom.cell_aspect_ratio = 2.15;
         save_settings_to(&custom, &temp_path);
 
         let reloaded = load_settings_from(&temp_path);
         assert!((reloaded.parallax_strength - 0.45).abs() < 1e-6);
         assert_eq!(reloaded.note_shape, 2);
         assert!((reloaded.map_speed - 1.5).abs() < 1e-6);
+        assert!((reloaded.cell_aspect_ratio - 2.15).abs() < 1e-6);
 
         let _ = fs::remove_file(&temp_path);
     }

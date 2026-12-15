@@ -7,8 +7,9 @@ use ratatui::{
     Frame,
 };
 use crate::game::session::GameSettings;
+use crate::ui::game_view::resolve_cell_aspect;
 
-pub const SETTING_COUNT: usize = 20;
+pub const SETTING_COUNT: usize = 21;
 
 pub fn is_bool_setting(idx: usize) -> bool {
     matches!(idx, 8 | 9 | 17 | 19)
@@ -43,6 +44,18 @@ pub fn adjust_setting(settings: &mut GameSettings, idx: usize, dir: i8) {
         17 => settings.no_fail = !settings.no_fail,
         18 => settings.map_speed = ((settings.map_speed * 4.0 + d).round() / 4.0).clamp(0.25, 2.0),
         19 => settings.show_fps = !settings.show_fps,
+        20 => {
+            if settings.cell_aspect_ratio <= 0.0 {
+                settings.cell_aspect_ratio = if dir >= 0 { 2.05 } else { 1.95 };
+            } else {
+                let next = (settings.cell_aspect_ratio * 20.0 + d).round() / 20.0;
+                if next < 1.0 {
+                    settings.cell_aspect_ratio = 0.0;
+                } else {
+                    settings.cell_aspect_ratio = next.clamp(1.0, 3.0);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -70,6 +83,7 @@ pub fn reset_setting(settings: &mut GameSettings, idx: usize) {
         17 => settings.no_fail = def.no_fail,
         18 => settings.map_speed = def.map_speed,
         19 => settings.show_fps = def.show_fps,
+        20 => settings.cell_aspect_ratio = def.cell_aspect_ratio,
         _ => {}
     }
 }
@@ -90,7 +104,11 @@ fn format_gauge(ratio: f32) -> String {
     format!("{}{}", "█".repeat(filled), "░".repeat(WIDTH - filled))
 }
 
-fn describe_setting(settings: &GameSettings, idx: usize) -> (&'static str, String, Option<f32>, bool) {
+fn describe_setting(
+    settings: &GameSettings,
+    idx: usize,
+    detected_cell_aspect: Option<f64>,
+) -> (&'static str, String, Option<f32>, bool) {
     match idx {
         0 => ("Vitesse d'approche (AR)", format!("{:.1}", settings.approach_rate), Some((settings.approach_rate - 10.0) / 60.0), false),
         1 => ("Distance d'approche", format!("{:.0}", settings.approach_distance), Some((settings.approach_distance - 10.0) / 50.0), false),
@@ -118,7 +136,17 @@ fn describe_setting(settings: &GameSettings, idx: usize) -> (&'static str, Strin
         16 => ("Volume SFX", format!("{:.0}%", settings.volume_sfx * 100.0), Some(settings.volume_sfx), false),
         17 => ("Mode No-Fail", if settings.no_fail { "ACTIVÉ" } else { "DÉSACTIVÉ" }.to_string(), None, settings.no_fail),
         18 => ("Vitesse de la map", format!("{:.2}x", settings.map_speed), Some((settings.map_speed - 0.25) / 1.75), false),
-        _ => ("Afficher FPS", if settings.show_fps { "ACTIVÉ" } else { "DÉSACTIVÉ" }.to_string(), None, settings.show_fps),
+        19 => ("Afficher FPS", if settings.show_fps { "ACTIVÉ" } else { "DÉSACTIVÉ" }.to_string(), None, settings.show_fps),
+        _ => {
+            let effective = resolve_cell_aspect(settings.cell_aspect_ratio, detected_cell_aspect);
+            let value = if settings.cell_aspect_ratio <= 0.0 {
+                format!("Auto ({:.2})", effective)
+            } else {
+                format!("{:.2}", settings.cell_aspect_ratio)
+            };
+            let ratio = (((effective - 1.0) / 2.0) as f32).clamp(0.0, 1.0);
+            ("Ratio Cellule (Carré)", value, Some(ratio), false)
+        }
     }
 }
 
@@ -164,6 +192,7 @@ impl SettingsView {
         settings: &GameSettings,
         selected_field: usize,
         scroll_offset: usize,
+        detected_cell_aspect: Option<f64>,
         area: Rect,
     ) {
         let chunks = Layout::default()
@@ -205,7 +234,8 @@ impl SettingsView {
             }
 
             let is_sel = idx == selected_field;
-            let (label, value, gauge_ratio, bool_on) = describe_setting(settings, idx);
+            let (label, value, gauge_ratio, bool_on) =
+                describe_setting(settings, idx, detected_cell_aspect);
 
             let prefix = if is_sel { " ▶ " } else { "   " };
             let label_style = if is_sel {
@@ -234,7 +264,7 @@ impl SettingsView {
             }
 
             spans.push(Span::styled(
-                format!("{:<10}", value),
+                format!("{:<12}", value),
                 Style::default().fg(val_color).add_modifier(Modifier::BOLD),
             ));
 

@@ -3,13 +3,15 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
 use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
-use ratatui::{backend::Backend, text::Line, Terminal};
+use ratatui::{backend::Backend, layout::Rect, text::Line, Terminal};
 
 use crate::audio::AudioEngine;
 use crate::game::save::{load_settings, save_settings, SaveManager};
 use crate::game::session::{GameSession, GameSettings};
 use crate::map::loader::{load_map_cover, load_map_from_file, scan_maps_directory, MapEntry};
-use crate::ui::game_view::effective_p_factor;
+use crate::ui::game_view::{
+    detect_terminal_cell_aspect, mouse_to_normalized, resolve_cell_aspect,
+};
 use crate::ui::image_view::render_cover_halfblocks;
 use crate::ui::settings_view::{
     adjust_setting, compute_settings_scroll, is_bool_setting, reset_setting, SETTING_COUNT,
@@ -36,6 +38,7 @@ pub struct App {
     pub running: bool,
     pub last_tick: Instant,
     pub terminal_size: (u16, u16),
+    pub detected_cell_aspect: Option<f64>,
     pub cover_cache: Option<(usize, Vec<Line<'static>>)>,
 
     // Filtrage & mémoire Song Select
@@ -81,6 +84,7 @@ impl App {
             running: true,
             last_tick: Instant::now(),
             terminal_size: (100, 30),
+            detected_cell_aspect: detect_terminal_cell_aspect(),
             cover_cache: None,
             search_query: String::new(),
             search_active: false,
@@ -92,6 +96,14 @@ impl App {
             fps_timer: Instant::now(),
             current_fps: 0,
         }
+    }
+
+    pub fn refresh_cell_aspect(&mut self) {
+        self.detected_cell_aspect = detect_terminal_cell_aspect();
+    }
+
+    pub fn effective_cell_aspect(&self) -> f64 {
+        resolve_cell_aspect(self.settings.cell_aspect_ratio, self.detected_cell_aspect)
     }
 
     pub fn current_category_label(&self) -> &str {
@@ -415,27 +427,15 @@ impl App {
             MouseEventKind::Moved | MouseEventKind::Drag(_) => {
                 if self.screen == AppScreen::Playing || self.screen == AppScreen::Paused {
                     let (width, height) = self.terminal_size;
-
-                    // Zone Canvas dans GameView :
-                    // Gauche: 16 cols (HP/Combo), Droite: 20 cols (Stats), Haut: 3 lignes (Header), Bas: 3 lignes (Footer)
-                    // Le Canvas a une bordure Borders::ALL (+1 pad de chaque côté)
-                    let inner_x = 16.0 + 1.0;
-                    let inner_w = (width.saturating_sub(16 + 20 + 2)).max(1) as f32;
-                    let inner_y = 3.0 + 1.0;
-                    let inner_h = (height.saturating_sub(3 + 3 + 2)).max(1) as f32;
-
-                    let mx = mouse.column as f32;
-                    let my = mouse.row as f32;
-
-                    let rel_x = (mx - inner_x) / inner_w;
-                    let rel_y = (my - inner_y) / inner_h;
-
-                    // Compensation de la parallaxe et du facteur d'échelle Canvas pour garder
-                    // le curseur Braille aligné sur le pointeur souris
-                    let p = effective_p_factor(self.settings.parallax_strength) as f32;
-                    let parallax_comp = (1.0 - (self.settings.parallax_strength / 1.5).min(0.65)).max(0.35);
-                    let norm_x = (((rel_x - 0.5) * 2.0) / p / parallax_comp) * self.settings.sensitivity;
-                    let norm_y = (((0.5 - rel_y) * 2.0) / p / parallax_comp) * self.settings.sensitivity;
+                    let terminal_area = Rect::new(0, 0, width, height);
+                    let (norm_x, norm_y) = mouse_to_normalized(
+                        mouse.column,
+                        mouse.row,
+                        terminal_area,
+                        self.settings.parallax_strength,
+                        self.settings.sensitivity,
+                        self.effective_cell_aspect(),
+                    );
 
                     if let Some(ref mut session) = self.session {
                         session.set_cursor(norm_x, norm_y);
@@ -526,6 +526,8 @@ impl App {
         }
 
         let category_label = self.current_category_label().to_string();
+        let cell_aspect = self.effective_cell_aspect();
+        let detected_cell_aspect = self.detected_cell_aspect;
 
         terminal.draw(|frame| {
             let area = frame.area();
@@ -562,12 +564,12 @@ impl App {
                 }
                 AppScreen::Playing => {
                     if let Some(ref session) = self.session {
-                        GameView::render(frame, session, fps_opt, area);
+                        GameView::render(frame, session, fps_opt, cell_aspect, area);
                     }
                 }
                 AppScreen::Paused => {
                     if let Some(ref session) = self.session {
-                        GameView::render(frame, session, fps_opt, area);
+                        GameView::render(frame, session, fps_opt, cell_aspect, area);
                         PauseView::render(frame, area);
                     }
                 }
@@ -577,7 +579,14 @@ impl App {
                     }
                 }
                 AppScreen::Settings { selected, scroll } => {
-                    SettingsView::render(frame, &self.settings, selected, scroll, area);
+                    SettingsView::render(
+                        frame,
+                        &self.settings,
+                        selected,
+                        scroll,
+                        detected_cell_aspect,
+                        area,
+                    );
                 }
             }
         })?;
