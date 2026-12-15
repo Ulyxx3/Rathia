@@ -17,6 +17,7 @@
   "volume_music": 1.0,
   "volume_sfx": 0.8,
   "no_fail": false,
-  "map_speed": 1.25,
-  "show_fps": true
+  "map_speed": 1.0,
+  "show_fps": true,
+  "cell_aspect_ratio": 0.0
 }
